@@ -34,6 +34,13 @@ app.get("/audio", (req, res) => {
     "-f", "bestaudio/best",
     "--no-playlist",
     "--match-filter", "duration < " + MAX_SECONDS,
+    // YouTube 403s datacenter IPs on the default web client. The mobile/tv
+    // clients use a different API that generally serves audio without cookies
+    // or a PO token; yt-dlp tries them in order.
+    "--extractor-args", "youtube:player_client=ios,android,tv,web",
+    "--retries", "5",
+    "--fragment-retries", "5",
+    "--force-ipv4",
     "--quiet", "--no-warnings",
     "-o", "-",
   ], { stdio: ["ignore", "pipe", "pipe"] });

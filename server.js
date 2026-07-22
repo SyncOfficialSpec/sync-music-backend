@@ -5,11 +5,29 @@
 
 const express = require("express");
 const { spawn } = require("child_process");
+const fs = require("fs");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const YTDLP = process.env.YTDLP_PATH || "yt-dlp";
 const MAX_SECONDS = Number(process.env.MAX_SECONDS || 1200); // skip anything over 20 min
+
+// Optional YouTube cookies. Some videos hit "confirm you're not a bot" on
+// datacenter IPs; a cookies.txt (Netscape format) from any logged-in YouTube
+// session clears it. Paste the file contents into a Railway env var YT_COOKIES
+// and we write it to disk for yt-dlp. No cookies -> we just rely on the mobile
+// extractor clients, which cover most videos.
+const COOKIE_FILE = "/tmp/yt-cookies.txt";
+let HAS_COOKIES = false;
+if (process.env.YT_COOKIES && process.env.YT_COOKIES.trim()) {
+  try {
+    fs.writeFileSync(COOKIE_FILE, process.env.YT_COOKIES);
+    HAS_COOKIES = true;
+    console.log("YT_COOKIES loaded");
+  } catch (e) {
+    console.error("could not write cookies:", e.message);
+  }
+}
 
 // Turn "dQw4w9WgXcQ" or a full watch/share/music link into a canonical watch url.
 function canonUrl(input) {
@@ -23,27 +41,30 @@ function canonUrl(input) {
 app.get("/", (_req, res) =>
   res.type("text/plain").send("SYNC music backend up. GET /audio?v=<id|url>"));
 
-app.get("/health", (_req, res) => res.json({ ok: true }));
+app.get("/health", (_req, res) => res.json({ ok: true, cookies: HAS_COOKIES }));
 
 app.get("/audio", (req, res) => {
   const url = canonUrl(req.query.v || req.query.url || req.query.id);
   if (!url) return res.status(400).json({ error: "missing or bad v/url param" });
 
-  const dl = spawn(YTDLP, [
+  const args = [
     url,
     "-f", "bestaudio/best",
     "--no-playlist",
     "--match-filter", "duration < " + MAX_SECONDS,
-    // YouTube 403s datacenter IPs on the default web client. The mobile/tv
-    // clients use a different API that generally serves audio without cookies
-    // or a PO token; yt-dlp tries them in order.
-    "--extractor-args", "youtube:player_client=ios,android,tv,web",
+    // YouTube 403s / bot-checks datacenter IPs on the default web client. The
+    // mobile/tv clients use a different API that usually serves audio without
+    // cookies or a PO token; yt-dlp tries them in order until one works.
+    "--extractor-args", "youtube:player_client=ios,tv,android,web_embedded,mweb,web",
     "--retries", "5",
     "--fragment-retries", "5",
     "--force-ipv4",
     "--quiet", "--no-warnings",
     "-o", "-",
-  ], { stdio: ["ignore", "pipe", "pipe"] });
+  ];
+  if (HAS_COOKIES) args.push("--cookies", COOKIE_FILE);
+
+  const dl = spawn(YTDLP, args, { stdio: ["ignore", "pipe", "pipe"] });
 
   const ff = spawn("ffmpeg", [
     "-hide_banner", "-loglevel", "error",

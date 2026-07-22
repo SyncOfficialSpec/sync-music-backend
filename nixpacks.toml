@@ -1,4 +1,0 @@
-# Keep Railway's default Node setup, just add ffmpeg + yt-dlp to the image.
-# The "..." keeps the auto-detected packages (nodejs) and appends ours.
-[phases.setup]
-nixPkgs = ["...", "ffmpeg", "yt-dlp"]

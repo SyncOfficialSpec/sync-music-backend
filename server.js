@@ -38,14 +38,24 @@ function canonUrl(input) {
   return null;
 }
 
+// A plain search phrase ("Bohemian Rhapsody Queen") becomes yt-dlp's own
+// ytsearch target, so callers never need to resolve a video id themselves.
+function searchTarget(q) {
+  const s = String(q || "").trim().replace(/[\r\n]+/g, " ").slice(0, 200);
+  if (!s) return null;
+  return "ytsearch1:" + s;
+}
+
 app.get("/", (_req, res) =>
-  res.type("text/plain").send("SYNC music backend up. GET /audio?v=<id|url>"));
+  res.type("text/plain").send("SYNC music backend up. GET /audio?v=<id|url> or /audio?q=<search>"));
 
 app.get("/health", (_req, res) => res.json({ ok: true, cookies: HAS_COOKIES }));
 
 app.get("/audio", (req, res) => {
-  const url = canonUrl(req.query.v || req.query.url || req.query.id);
-  if (!url) return res.status(400).json({ error: "missing or bad v/url param" });
+  const url =
+    canonUrl(req.query.v || req.query.url || req.query.id) ||
+    searchTarget(req.query.q || req.query.search);
+  if (!url) return res.status(400).json({ error: "missing or bad v/url/q param" });
 
   const args = [
     url,
